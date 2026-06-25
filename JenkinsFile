@@ -1,0 +1,110 @@
+pipeline {
+    agent any
+
+    // Las herramientas JDK/Maven no se usan en este pipeline, pero se mantienen por si acaso
+    tools {
+        jdk 'JDK 17'
+        maven 'Maven3'
+    }
+
+    environment {
+        // Usamos el workspace de Jenkins para evitar rutas fijas
+       // REPO_DIR = "${env.WORKSPACE}/repoback"
+        REPO_DIR = "${env.WORKSPACE}"
+        REPO_SUB = "${env.WORKSPACE}/repoback"
+    }
+
+    stages {
+        stage('Preparación') {
+            steps {
+                sh '''
+                    # Instalar Docker CLI y docker-compose en el contenedor Alpine
+                    echo "PREPARACION"
+                '''
+            }
+        }
+
+        stage('Descarga') {
+            steps {
+                script {
+                    sh """
+                        cd ${REPO_DIR}
+                        echo "Directorio actual: \$(pwd)"
+                        ls -la
+                        if [ -d "repoback/.git" ]; then
+                            cd repoback && git fetch --all && git reset --hard origin/main
+                        else
+                            git clone https://github.com/mikeclaw9-gif/repoback.git
+                        fi
+                    """
+                }
+            }
+        }
+
+        stage('Compilación') {
+            steps {
+                script {
+                    sh """
+                        cd ${REPO_SUB}
+                        echo "Directorio actual: \$(pwd)"
+                        echo "Lista de archivos:"
+                        ls -la
+                        echo "Usando mvn"
+                        # Si existe mvnw, usarlo; si no, usar mvn (que ahora está disponible gracias a tools)
+                        if [ -f mvnw ]; then
+                            echo "Usando mvnw"
+                            chmod +x mvnw
+                            ./mvnw clean compile
+                            ./mvnw clean package -DskipTests
+                        else
+                            echo "Usando mvn del sistema (herramienta Maven de Jenkins)"
+                            mvn clean compile
+                            mvn clean package -DskipTests
+                        fi
+                    """
+                }
+            }
+        }
+
+        stage('Construcción Imagen') {
+            steps {
+                script {
+                    sh """
+                        cd ${REPO_SUB}
+                        echo "Directorio actual: \$(pwd)"
+                        echo "Lista de archivos:"
+                        ls -la
+                        docker build -t laundry-pos-backend .
+                    """
+                }
+            }
+        }
+
+        stage('Despliegue') {
+            steps {
+                script {
+                    sh """
+                        cd ${REPO_SUB}
+                        echo "Directorio actual: \$(pwd)"
+                        echo "Lista de archivos:"
+                        ls -la
+                        # docker compose down || true   # opcional
+                        docker compose up -d
+                    """
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline ejecutado exitosamente.'
+        }
+        failure {
+            echo 'El pipeline falló. Revisa los logs.'
+        }
+        always {
+            cleanWs()
+        }
+    }
+}
